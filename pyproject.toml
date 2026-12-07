@@ -10,7 +10,7 @@ dependencies = [
     "psutil>=7.2.2",
     "regex-spm>=1.0.0",
     "streamlit>=1.22.0",
-    "streamlit-aggrid==0.3.3",
+    "streamlit-aggrid==1.2.1.post2",
     "streamlit-extras>=1.6.0",
     "streamlit-keyup>=1.0.0",
     "streamlit-option-menu>=0.4.0",

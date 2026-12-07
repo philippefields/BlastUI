@@ -72,7 +72,7 @@ requires-dist = [
     { name = "psutil", specifier = ">=7.2.2" },
     { name = "regex-spm", specifier = ">=1.0.0" },
     { name = "streamlit", specifier = ">=1.22.0" },
-    { name = "streamlit-aggrid", specifier = "==0.3.3" },
+    { name = "streamlit-aggrid", specifier = "==1.2.1.post2" },
     { name = "streamlit-extras", specifier = ">=1.6.0" },
     { name = "streamlit-keyup", specifier = ">=1.0.0" },
     { name = "streamlit-option-menu", specifier = ">=0.4.0" },
@@ -1058,16 +1058,16 @@ wheels = [
 
 [[package]]
 name = "streamlit-aggrid"
-version = "0.3.3"
+version = "1.2.1.post2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pandas" },
     { name = "python-decouple" },
     { name = "streamlit" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/ff/5635f6e00976a963db20ab91d4decf47fc88fa4ae7f21e7963b10e638b23/streamlit-aggrid-0.3.3.tar.gz", hash = "sha256:d96edb102df98450f3b6bcf5a52b64e6ceef9678e82e2dba9cfef074e7f134ab", size = 3204332, upload-time = "2022-08-27T15:33:41.492Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/18/2b1e99ca2c803d920bbc1beb6a7c60a954f587e23a861dd44b57d00744d7/streamlit_aggrid-1.2.1.post2.tar.gz", hash = "sha256:ad186998894af9356d7fa1d6de9f324a376714583cccc31d87c8c003334089fc", size = 5669190, upload-time = "2025-12-29T14:00:34.187Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/dd/2cfd7a11b8c80069d5da9812fdee9fbdf2e58f3767a6082d9843d7c5ee93/streamlit_aggrid-0.3.3-py3-none-any.whl", hash = "sha256:c5202347b1257c4246ef3541b233866f57bc930b97040be58b059093c4fee22e", size = 3234006, upload-time = "2022-08-27T15:33:45.587Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/dc/baec10d371834ca2fbf26a71289d73be79e031c734a9830d7cc2879aeb83/streamlit_aggrid-1.2.1.post2-py3-none-any.whl", hash = "sha256:a812274e69bc6dcdebdd390c2eca7d0502e90420b869d4abf9d74ca3af47bc51", size = 5732799, upload-time = "2025-12-29T14:00:30.524Z" },
 ]
 
 [[package]]

@@ -24,7 +24,7 @@ def run_streamlit(
 
     check_credentials()
 
-    bootstrap.run(file, command_line, args, flag_options)
+    bootstrap.run(main_script_path=file, is_hello=True, args=args, flag_options=flag_options)
 
 
 if __name__ == '__main__':
