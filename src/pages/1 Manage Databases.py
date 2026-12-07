@@ -14,9 +14,7 @@ from scripts.utils import GenomeData, fragile
 from multiprocessing import cpu_count
 from subprocess import CalledProcessError
 
-from streamlit_extras.switch_page_button import switch_page
 from streamlit_extras.stoggle import stoggle
-from streamlit_extras.no_default_selectbox import selectbox as ndf_selectbox
 from st_keyup import st_keyup
 
 
@@ -80,7 +78,7 @@ def main():
     if st.session_state['blast_exec'] is None:
         st.error('Could not find BLAST. Please download it in the home section.')
         if st.button('Go to home'):
-            switch_page('Home')
+            st.switch_page('Home')
         st.stop()
 
     stoggle('❓ What is a BLAST database? ',
@@ -115,7 +113,7 @@ def main():
                     ##### Rename database
                     """, unsafe_allow_html=True)
 
-        db = ndf_selectbox('Select database', [db.name for db in databases], key='choose_rename_db')
+        db = st.selectbox('Select database', [db.name for db in databases], key='choose_rename_db', index=None)
 
         if db:
             new_name = st_keyup('New name', value=f'{db}')
@@ -142,7 +140,7 @@ def main():
                     ##### Delete database
                     """, unsafe_allow_html=True)
 
-        db = ndf_selectbox('Select database', [db.name for db in databases], key='delete_rename_db')
+        db = st.selectbox('Select database', [db.name for db in databases], key='delete_rename_db', index=None)
 
         btn_disabled = False if db else True
         if st.button('Delete', disabled=btn_disabled):

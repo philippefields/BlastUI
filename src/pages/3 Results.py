@@ -10,7 +10,6 @@ from typing import Union
 import pandas as pd
 import streamlit as st
 from st_aggrid import GridOptionsBuilder, AgGrid, DataReturnMode, ColumnsAutoSizeMode
-from streamlit_extras.switch_page_button import switch_page
 import streamlit.components.v1 as components
 
 # Needed to search for scripts in the parent folder when using PyInstaller
@@ -328,7 +327,7 @@ def choose_analysis_to_load() -> BlastParser | None:
         st.warning('Please run a BLAST search first in "Blast Query" page.')
 
         if st.button('Go to "Blast Query" page'):
-            switch_page('Blast Query')
+            st.switch_page('Blast Query')
 
         st.stop()
 

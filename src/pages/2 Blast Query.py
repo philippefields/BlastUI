@@ -9,7 +9,6 @@ from pathlib import Path
 
 import psutil
 import streamlit as st
-from streamlit_extras.switch_page_button import switch_page
 from streamlit_option_menu import option_menu
 
 # Needed to search for scripts in the parent folder when using PyInstaller
@@ -581,7 +580,7 @@ def main():
     if st.session_state['blast_exec'] is None:
         st.error('Could not find BLAST. Please download it in the home section.')
         if st.button('Go to home'):
-            switch_page('Home')
+            st.switch_page('Home')
 
         st.stop()
 
@@ -793,7 +792,7 @@ def main():
         st.markdown("""---""")
         if st.button('Go to results'):
             st.session_state.switch_to_result_page = False
-            switch_page('Results')
+            st.switch_page('Results')
 
         for query_title in zero_hit_queries:
             st.info(f'No hits found for query: \\\n*{query_title}*')
