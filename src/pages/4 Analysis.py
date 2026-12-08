@@ -49,7 +49,8 @@ def download_table_csv():
 
 def download_hit_sequences():
     def get_header(strain, node, query_title):
-        return f">{strain}_NODE_{node};{query_title}"
+        node_part = f'_NODE_{node}' if str(node) not in ('', 'nan') else ''
+        return f'>{strain}{node_part};{query_title}'
 
     grid_df: pd.DataFrame = st.session_state.grid_df
     whole_df: pd.DataFrame = st.session_state.blast_parser.whole_df

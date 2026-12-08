@@ -40,6 +40,19 @@ def sidebar_options():
                                                           value=round(cpu_count() / 2), step=1)
 
 
+def db_type_label(db_path: Path) -> str:
+    """
+    Returns a human readable label for the type of a blast database, read from its metadata.json file.
+    """
+
+    metadata = utils.read_db_metadata(db_path)
+    if metadata and metadata.get('dbtype') == 'nucl':
+        return 'nucleotide'
+    elif metadata and metadata.get('dbtype') == 'prot':
+        return 'protein'
+    return 'type unknown'
+
+
 def check_db_name_validity(db_name: str):
     """
     Check if the name of the blast database is valid. The user could insert a path or a forbidden character
@@ -101,7 +114,8 @@ def main():
         databases = list([path for path in Path(Path().cwd(), 'BlastDatabases').iterdir() if path.is_dir()])
 
         if databases:
-            st.markdown(''.join(['🔹 ' + db.name + '<br>' for db in databases]), unsafe_allow_html=True)
+            st.markdown(''.join([f'🔹 {db.name} ({db_type_label(db)})<br>' for db in databases]),
+                        unsafe_allow_html=True)
         else:
             st.info('No database found. Create one in the "Create New Database" tab.')
             raise fragile.Break()  # exit with statement
@@ -127,7 +141,7 @@ def main():
                 old_db_path.rename(new_db_path)
 
             st.session_state['database_renamed'] = True
-            st.experimental_rerun()
+            st.rerun()
 
         if 'database_renamed' in st.session_state:
             st.success('Database renamed!')
@@ -242,6 +256,10 @@ def main():
                 except CalledProcessError as e:
                     st.error(e.stderr)
                     raise e
+
+                # Persist the type of the database so the blast query page can validate the selection
+                utils.write_db_metadata(Path(Path().cwd(), 'BlastDatabases', st.session_state['new_db_name']),
+                                        st.session_state['dbtype'])
 
                 st.success('Done!')
 

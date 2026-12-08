@@ -14,10 +14,13 @@ VERSION = '1.0.0'
 datas = []
 datas += collect_data_files('st_aggrid')
 datas += collect_data_files('streamlit_option_menu')
-datas += collect_data_files('bokeh')
 datas += collect_data_files('st_keyup')
+# The vega-lite schema needed by altair (the vegalite version depends on the installed altair)
 datas += [
-    (Path(altair.__path__[0], "vegalite/v4/schema/vega-lite-schema.json"), "./altair/vegalite/v4/schema/"),
+    (str(schema), f"./altair/{schema.relative_to(Path(altair.__path__[0])).parent.as_posix()}")
+    for schema in Path(altair.__path__[0], "vegalite").glob("*/schema/*.json")
+]
+datas += [
     (Path(streamlit.__path__[0], "static"), "./streamlit/static"),
     (Path(streamlit.__path__[0], "runtime"), "./streamlit/runtime"),
 ]

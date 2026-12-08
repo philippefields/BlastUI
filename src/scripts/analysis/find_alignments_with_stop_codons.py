@@ -102,7 +102,8 @@ def __download_table_csv(df_with_seqs) -> bytes:
 @st.cache_data(show_spinner=False)
 def __download_hit_sequences(df_with_seqs) -> bytes:
     def get_header(strain, node, query_title):
-        return f">{strain}_NODE_{node};{query_title}"
+        node_part = f'_NODE_{node}' if str(node) not in ('', 'nan') else ''
+        return f'>{strain}{node_part};{query_title}'
 
     # insert without inplace
     headers = df_with_seqs[['strain', 'node', 'query_title']].apply(lambda x: get_header(*x), axis=1)

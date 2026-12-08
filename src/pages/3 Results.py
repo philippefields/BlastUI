@@ -74,7 +74,8 @@ def download_table_csv():
 
 def download_hit_sequences():
     def get_header(strain, node, query_title):
-        return f">{strain}_NODE_{node};{query_title}"
+        node_part = f'_NODE_{node}' if str(node) not in ('', 'nan') else ''
+        return f'>{strain}{node_part};{query_title}'
 
     whole_df: pd.DataFrame = st.session_state.blast_parser.whole_df
     grid_df: pd.DataFrame = st.session_state.grid_df
@@ -500,8 +501,8 @@ def show_graphic_summary():
     st.subheader(f'Distribution of the top {min(max_hits, len(indexes))} Hits')
     st.write('Sorted by Evalue and alignment percentage')
 
-    st.bokeh_chart(blast_parser.plot_alignments_bokeh(indexes=indexes, max_hits=max_hits),
-                   use_container_width=True)
+    st.altair_chart(blast_parser.plot_alignments(indexes=indexes, max_hits=max_hits),
+                    width='stretch')
 
 
 def show_about():

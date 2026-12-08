@@ -17,7 +17,7 @@ from scripts.blast_parser import load_analysis, EmptyCSVError
 from scripts import utils
 
 
-def prepare_for_blast_command(query: str, blast_mode: str, db: str, threads: int = cpu_count() / 2, **kwargs):
+def prepare_for_blast_command(query: str, blast_mode: str, dbs: list[Path], threads: int = cpu_count() / 2, **kwargs):
     """
     This function runs the blast command and returns the results as a dictionary.
     """
@@ -56,7 +56,10 @@ def prepare_for_blast_command(query: str, blast_mode: str, db: str, threads: int
              "mismatch positive ppos qstart qend sstart send qframe sframe score " \
              "evalue bitscore qseq sseq"
 
-    cmd = shlex.split(f'"{blast_exec[blast_mode]}" -query "{query_file}" -db "{db}" -outfmt "{outfmt}" '
+    # Blast accepts multiple databases as a space separated list inside a single -db argument
+    dbs_arg = ' '.join(str(db) for db in dbs)
+
+    cmd = shlex.split(f'"{blast_exec[blast_mode]}" -query "{query_file}" -db "{dbs_arg}" -outfmt "{outfmt}" '
                       f'-out "{out_file}" -num_threads {threads} {additional_params}')
 
     return out_file, cmd
@@ -82,7 +85,12 @@ def kill_process_group(procid):
         print(f'kill_process_group raised: NoSuchProcess{e}.')
 
 
-def choose_database(container=None):
+def choose_databases(container=None):
+    """
+    Let the user select one or more blast databases.
+    Returns a list of paths to the selected databases, or None if no database exists at all.
+    An empty list means that databases exist but the user selected none.
+    """
     if not container:
         container = st
 
@@ -91,16 +99,23 @@ def choose_database(container=None):
 
     if dbs:
 
-        previous_db = st.session_state.get('db', None)
+        # Label each database with its type so the user can tell which ones are compatible with the blast mode
+        labels = dict()
+        for db in dbs:
+            metadata = utils.read_db_metadata(Path('./BlastDatabases', db))
+            if metadata and metadata.get('dbtype') == 'nucl':
+                labels[db] = f'{db} (nucleotide)'
+            elif metadata and metadata.get('dbtype') == 'prot':
+                labels[db] = f'{db} (protein)'
+            else:
+                labels[db] = f'{db} (type unknown)'
 
-        if previous_db:
-            previous_db_index = dbs.index(previous_db.parent.name)
-        else:
-            previous_db_index = 0
+        previous_dbs = [Path(db).parent.name for db in st.session_state.get('dbs', [])]
 
-        db = container.selectbox('Select Blast Database', dbs, index=previous_db_index)
-        db = Path('./BlastDatabases', db, 'blastdb')
-        return db
+        selected = container.multiselect('Select Blast Databases', dbs,
+                                         default=previous_dbs,
+                                         format_func=lambda db: labels[db])
+        return [Path('./BlastDatabases', db, 'blastdb') for db in selected]
 
     return None
 
@@ -115,7 +130,7 @@ def write_metadata(file: Path | str, metadata: dict):
     file = Path(file)
     with open(file, 'a') as f:
         f.write("# [PARAMS]\n")
-        f.write(f"# database:{st.session_state['db'].parent.name}\n")
+        f.write(f"# database:{', '.join(db.parent.name for db in st.session_state['dbs'])}\n")
 
         for key, value in metadata.items():
             f.write(f'# {key}:{value}\n')
@@ -606,10 +621,10 @@ def main():
         st.session_state.query = read_query(uploaded_files)
 
     ###### BLAST OPTIONS ######
-    db = choose_database()
-    st.session_state.db = db
+    dbs = choose_databases()
+    st.session_state.dbs = dbs if dbs is not None else []
 
-    if db is None:
+    if dbs is None:
         st.warning('No databases found. Please make one in the Manage Databases section.')
         st.stop()
 
@@ -635,8 +650,23 @@ def main():
                         use_container_width=True):
         st.session_state.switch_to_result_page = False
 
-        if 'db' not in st.session_state:
-            st.warning('No databases found. Please make one in the Manage Databases section.')
+        if not st.session_state.get('dbs'):
+            st.warning('Please select at least one database!')
+            st.stop()
+
+        # Check that all the selected databases with a known type are compatible with the blast mode
+        required = utils.required_dbtype(st.session_state.blast_mode)
+        incompatible = list()
+        for db in st.session_state['dbs']:
+            metadata = utils.read_db_metadata(db.parent)
+            if metadata and metadata.get('dbtype') and metadata['dbtype'] != required:
+                incompatible.append(db.parent.name)
+
+        if incompatible:
+            names = '\n- '.join(incompatible)
+            st.error(f'The following databases are not compatible with '
+                     f'***{st.session_state.blast_mode.upper()}***, which requires a '
+                     f'{"nucleotide" if required == "nucl" else "protein"} database: \n- {names}')
             st.stop()
 
         if len(st.session_state.get('query', '')) == 0:
@@ -662,14 +692,14 @@ def main():
 
         blast_output_file, command = prepare_for_blast_command(query=st.session_state['query'],
                                                                blast_mode=st.session_state['blast_mode'],
-                                                               db=st.session_state['db'],
+                                                               dbs=st.session_state['dbs'],
                                                                threads=st.session_state['threads'],
                                                                **st.session_state['advanced_options'])
 
         # rerun to update button states and execute command
         st.session_state['command_to_run'] = command
         st.session_state['blast_output_file'] = blast_output_file
-        st.experimental_rerun()
+        st.rerun()
 
     # Button enabled during blast process
     if end_col.button('Stop process',
@@ -679,7 +709,7 @@ def main():
         proc = st.session_state.get('process', None)
 
         if not process_pid or not proc:
-            st.experimental_rerun()
+            st.rerun()
 
         if proc.poll():
             st.info('Process already stopped')
@@ -695,7 +725,7 @@ def main():
 
         del st.session_state['process_pid']
         del st.session_state['process']
-        st.experimental_rerun()
+        st.rerun()
 
     # If the process is running, show the spinner and wait for the process to finish
     process_pid = st.session_state.get('process_pid', None)
@@ -729,13 +759,15 @@ def main():
                 stderr = e.stderr
                 st.error(f'Error running blast: {stderr}')
 
+                selected_dbs = ', '.join(db.parent.name for db in st.session_state['dbs'])
+
                 if 'BLAST Database error: No alias or index file found for nucleotide database' in stderr:
                     st.info(f'It seems you were trying to do a ***{st.session_state["blast_mode"].upper()}*** '
                             f'which requires a nucleotide database, but '
-                            f'***{Path(st.session_state["db"]).parent.name}*** is a protein one.')
+                            f'***{selected_dbs}*** is a protein one.')
                 elif 'BLAST Database error: No alias or index file found for protein database' in stderr:
                     st.info(f'It seems you were trying to do a ***{st.session_state["blast_mode"].upper()}*** '
-                            f'which requires a protein database, but ***{Path(st.session_state["db"]).parent.name}*** '
+                            f'which requires a protein database, but ***{selected_dbs}*** '
                             f'is a nucleotide one.')
                 elif "there's a line that doesn't look like plausible data, but it's not marked as defline" in stderr:
                     st.info(f"Error parsing blast results. It's likely that there is a wrong character "
@@ -766,7 +798,7 @@ def main():
 
         # By rerunning the app, we can re-enable the blast query button, disable the stop process button
         # and then switch to the results page
-        st.experimental_rerun()
+        st.rerun()
 
     ##### SWITCH PAGE #####
     if st.session_state.get('switch_to_result_page', False):

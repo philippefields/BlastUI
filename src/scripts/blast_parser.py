@@ -2,13 +2,11 @@ import re
 from itertools import repeat
 from pathlib import Path
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import regex_spm
 import streamlit as st
-from bokeh.models import (ColumnDataSource, HoverTool)
-from bokeh.models import Legend, Rect
-from bokeh.plotting import figure
 
 from scripts.substitution_matrix import get_matrix, get_substitution_score
 
@@ -27,7 +25,9 @@ class Alignment:
         self.query_title: str = row['query_title']
         self.query_len: int = row['query_len']
         self.strain: str = row['strain']
-        self.node: int = int(row['node'])
+        # The node is empty when the database was created without auto-renaming the headers
+        self.node: int | str = int(row['node']) if str(row['node']) not in ('', 'nan') else ''
+        self.node_suffix = f', Node = {self.node}' if self.node != '' else ''
 
         self.align_len: int = row['align_len']
         self.identity: int = row['identity']
@@ -104,7 +104,7 @@ class Alignment:
 
     def _tblastn_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}, Node = {self.node}\n" \
+                         f"Strain = {self.strain}{self.node_suffix}\n" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -122,7 +122,7 @@ class Alignment:
         s_strand = "Plus" if self.s_orient == 'forward' else "Minus"
 
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}, Node = {self.node}\n" \
+                         f"Strain = {self.strain}{self.node_suffix}\n" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -136,7 +136,7 @@ class Alignment:
 
     def _blastx_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}, Node = {self.node}\n" \
+                         f"Strain = {self.strain}{self.node_suffix}\n" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -151,7 +151,7 @@ class Alignment:
 
     def _blastp_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}, Node = {self.node}\n" \
+                         f"Strain = {self.strain}{self.node_suffix}\n" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -165,7 +165,7 @@ class Alignment:
 
     def _tblastx_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}, Node = {self.node}\n" \
+                         f"Strain = {self.strain}{self.node_suffix}\n" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -361,7 +361,7 @@ class BlastParser:
                     params_block = False
 
                 elif params_block and line[0] == '#':
-                    re_matches = re.search(r'# ([\w ]+): *([\w ]*)$', line)
+                    re_matches = re.search(r'# ([\w ]+): *([\w ,]*)$', line)
                     if re_matches is None:
                         continue
                     key = re_matches.group(1).strip()
@@ -413,10 +413,14 @@ class BlastParser:
         if whole_df.empty:
             return whole_df
 
-        if '_NODE_' in whole_df['strain'].iloc[0]:
-            strain_node_df = whole_df['strain'].str.split('_NODE_', expand=True, regex=False)
-            whole_df['strain'] = strain_node_df[0]
-            whole_df.insert(2, 'node', value=strain_node_df[1])
+        # Databases created with auto-renaming off have no _NODE_ in the headers (a multi-database
+        # search can even mix both). The node column must always exist, empty when there is no node.
+        strain_node_df = whole_df['strain'].str.split('_NODE_', n=1, expand=True, regex=False)
+        whole_df['strain'] = strain_node_df[0]
+        if strain_node_df.shape[1] > 1:
+            whole_df.insert(2, 'node', value=strain_node_df[1].fillna(''))
+        else:
+            whole_df.insert(2, 'node', value='')
 
         query_titles = list()
         for query in self.metadata['queries']:
@@ -455,32 +459,34 @@ class BlastParser:
         return self.whole_df.iloc[indexes].apply(
             lambda row: Alignment(row, self.program, substitution_matrix).align(), axis=1)
 
-    def plot_alignments_bokeh(self, indexes: pd.Series, height: int = None, max_hits: int = 100, sort_by=None):
+    def plot_alignments(self, indexes: pd.Series, height: int = None, max_hits: int = 100, sort_by=None):
         """
-        Plot the alignments against the query
+        Plot the alignments against the query as horizontal bars, one per hit, colored by
+        percentage identity, with the query itself drawn on top.
 
         :param indexes:
         :param height:
         :param max_hits:
         :param sort_by:
-        :return:
+        :return: an altair chart
         """
 
         if sort_by is None:
             sort_by = ['evalue', 'perc_alignment']
 
-        def get_color(perc_identity: int):
+        bands = ['>= 90', '70 - 90', '50 - 70', '20 - 50', '<20']
+        colors = ['#054A29', '#37A5BE', '#F8E430', '#FF9C1A', '#FF0A0A']  # dark green, cyan, yellow, orange, red
 
+        def get_band(perc_identity: float) -> str:
             if perc_identity >= 90:
-                return '#054A29'  # dark green
-            elif 70 <= perc_identity < 90:
-                return '#37A5BE'  # cyan
-            elif 50 <= perc_identity < 70:
-                return '#F8E430'  # yellow
-            elif 20 <= perc_identity < 50:
-                return '#FF9C1A'  # orange
-            else:
-                return '#FF0A0A'  # red
+                return bands[0]
+            elif perc_identity >= 70:
+                return bands[1]
+            elif perc_identity >= 50:
+                return bands[2]
+            elif perc_identity >= 20:
+                return bands[3]
+            return bands[4]
 
         # All the indexes have the same query, thus the same query len
         query_title = self.df.iloc[indexes.iloc[0]].query_title
@@ -489,125 +495,71 @@ class BlastParser:
         rows = self.df.iloc[indexes]
         rows.insert(0, 'table_row_index', value=indexes.index + 1)
 
-        rows = rows.sort_values(by=sort_by, inplace=False, ascending=[True, False])
+        rows = rows.sort_values(by=sort_by, ascending=[True, False])
         rows = rows[:max_hits]
 
-        # Width is +1 because query_start starts at 1 and not at 0, meaning that if query_start = 1 and query_end = 10
-        # the width is 10 but 10-1=9. For the same reason the x coordinate is +0.5 because it is the middle of the
-        # rectangle
-        rows.insert(0, 'graph_index', value=range(1, len(rows) + 1))
-        rows.set_index('graph_index', inplace=True)
-        rows.insert(0, 'x', value=(rows['query_end'] - rows['query_start']) / 2 + 0.5)
-        rows.insert(0, 'y', value=len(rows) - rows.index)
+        # The y position of each hit: the best hit is just below the query (one row above it is left empty),
+        # the others below it
+        rows.insert(0, 'y_order', value=[len(rows) - i for i in range(1, len(rows) + 1)])
+        # The width of the bar is +1 because query_start starts at 1 and not at 0, meaning that if
+        # query_start = 1 and query_end = 10 the width is 10 but 10-1=9
         rows.insert(0, 'width', value=rows['query_end'] - rows['query_start'] + 1)
-        rows.insert(0, 'height', value=0.8)
-        rows.insert(0, 'fill_color', value=rows['perc_identity'].apply(get_color))
+        rows.insert(0, 'start', value=rows['query_start'])
+        rows.insert(0, 'end', value=rows['query_end'])
+        rows.insert(0, 'band', value=rows['perc_identity'].apply(get_band))
 
-        hits_source = ColumnDataSource(rows)
-
-        query_source = pd.DataFrame.from_dict({
-            "x": [query_len / 2],
-            "y": [len(rows) + 1],
-            "width": [query_len],
-            "height": [1],
-            "fill_color": ["#58C7C7"],
-            "query_title": [query_title],
-            "query_len": [query_len],
+        query_df = pd.DataFrame({
+            'y_order': [len(rows) + 1],
+            'start': [0],
+            'end': [query_len],
+            'query_title': [query_title],
+            'query_len': [query_len],
         })
 
         height = len(rows) * 10 if height is None else height
         height = max(height, 200)
 
-        plot = figure(width=1000,
-                      height=height,
-                      y_range=(-2, len(rows) + 5),
-                      x_range=(-(query_len / 100 * 5), query_len + (query_len / 100 * 10)),
-                      tools="save")
+        # The y positions are explicit so that the best hit is on top, just below the query
+        y_order = sorted(list(rows['y_order']) + [len(rows) + 1])
+        y_axis = alt.Y('y_order:O',
+                       sort=y_order,
+                       axis=alt.Axis(labels=False, ticks=False, grid=False))
+        x_axis = alt.X('start:Q',
+                       title='Nucleotides/Aminoacids',
+                       axis=alt.Axis(grid=True, gridDash=[6, 4], gridOpacity=0.2))
 
-        # Query rectangle
-        query_rect = plot.rect(x="x",
-                               y="y",
-                               width="width",
-                               height='height',
-                               fill_color="fill_color",
-                               fill_alpha=1,
-                               source=query_source,
-                               line_color=None)
+        hits = (alt.Chart(rows)
+                .mark_rect(height=8)
+                .encode(
+                    x=x_axis,
+                    x2='end:Q',
+                    y=y_axis,
+                    color=alt.Color('band:N',
+                                    scale=alt.Scale(domain=bands, range=colors),
+                                    legend=alt.Legend(title='Percentage identity', orient='right')),
+                    tooltip=[
+                        alt.Tooltip('strain:N', title='Strain'),
+                        alt.Tooltip('node:N', title='Node'),
+                        alt.Tooltip('table_row_index:Q', title='Row Index'),
+                        alt.Tooltip('perc_identity:Q', title='Perc Identity'),
+                        alt.Tooltip('perc_alignment:Q', title='Perc Alignment'),
+                        alt.Tooltip('evalue:Q', title='Evalue'),
+                        alt.Tooltip('width:Q', title='Alignment length'),
+                    ]))
 
-        # Subject rectangles
-        sbjct_rect = plot.rect(x="x",
-                               y="y",
-                               width="width",
-                               height='height',
-                               fill_color="fill_color",
-                               fill_alpha=1,
-                               source=hits_source,
-                               line_color=None)
+        query = (alt.Chart(query_df)
+                 .mark_rect(height=8)
+                 .encode(
+                    x=x_axis,
+                    x2='end:Q',
+                    y=y_axis,
+                    color=alt.value('#58C7C7'),
+                    tooltip=[
+                        alt.Tooltip('query_title:N', title='Query'),
+                        alt.Tooltip('query_len:Q', title='Query length'),
+                    ]))
 
-        tooltips_query = [
-            ("Query", "@query_title"),
-            ("Query length", "@query_len"),
-        ]
-
-        tooltips_rect = [
-            ("Strain", "@strain"),
-            ("Node", "@node"),
-            ("Row Index", "@table_row_index"),
-            ("Perc Identity", "@perc_identity"),
-            ("Perc Alignment", "@perc_alignment"),
-            ("Evalue", "@evalue"),
-            # ("Seq start", "@seq_start"),
-            # ("Seq end", "@seq_end"),
-            # ("Query start", "@query_start"),
-            # ("Query end", "@query_end"),
-            ("Alignment length", "@width"),
-        ]
-
-        query_hover_tool = HoverTool(renderers=[query_rect], tooltips=tooltips_query, point_policy="follow_mouse")
-        plot.add_tools(query_hover_tool)
-
-        sbjct_hover_tool = HoverTool(renderers=[sbjct_rect], tooltips=tooltips_rect, point_policy="follow_mouse")
-        plot.add_tools(sbjct_hover_tool)
-
-        # Legend
-        rect0 = Rect(width=1, height=1, line_color="#054A29", fill_color="#054A29", fill_alpha=1)
-        rect1 = Rect(width=1, height=1, line_color="#37A5BE", fill_color="#37A5BE", fill_alpha=1)
-        rect2 = Rect(width=1, height=1, line_color="#F8E430", fill_color="#F8E430", fill_alpha=1)
-        rect3 = Rect(width=1, height=1, line_color="#FF9C1A", fill_color="#FF9C1A", fill_alpha=1)
-        rect4 = Rect(width=1, height=1, line_color="#FF0A0A", fill_color="#FF0A0A", fill_alpha=1)
-        rect0 = plot.add_glyph(rect0)
-        rect1 = plot.add_glyph(rect1)
-        rect2 = plot.add_glyph(rect2)
-        rect3 = plot.add_glyph(rect3)
-        rect4 = plot.add_glyph(rect4)
-
-        legend = Legend(title="Percentage identity",
-                        orientation='vertical',
-                        location='top',
-                        items=[
-                            (">= 90", [rect0]),
-                            ("70 - 90", [rect1]),
-                            ("50 - 70", [rect2]),
-                            ("20 - 50", [rect3]),
-                            ("<20", [rect4]),
-                        ])
-
-        plot.add_layout(legend, "right")
-        # display legend in top left corner (default is top right corner)
-
-        plot.xaxis.axis_label = "Nucleotides/Aminoacids"
-        plot.xgrid.grid_line_color = "black"
-
-        # change things only on the y-grid
-        plot.xgrid.grid_line_alpha = 0.2
-        plot.xgrid.grid_line_dash = [6, 4]
-
-        plot.yaxis.visible = False
-        plot.ygrid.visible = False
-        plot.outline_line_color = None
-        plot.toolbar.logo = None
-
-        return plot
+        return (hits + query).properties(width=1000, height=height)
 
 
 @st.cache_data(show_spinner=False)

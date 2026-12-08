@@ -11,13 +11,15 @@ BlastUI is a Streamlit web app that runs BLAST+ queries locally against user-bui
 Dependency management is migrating from conda (`environment.yaml`, legacy) to **uv** (`pyproject.toml`, `uv.lock`, `.python-version` = 3.12).
 
 ```bash
-uv sync                      # install dependencies
+uv sync                      # install dependencies (dev group includes pytest)
 uv run python src/run_app.py # run the app (entry point; chdirs into src/ and launches Streamlit on port 8501)
+uv run pytest                # run the test suite (tests/ at the repo root)
+uv run pytest tests/test_utils.py::test_required_dbtype  # run a single test
 ```
 
 Alternative dev run (equivalent): `cd src && uv run streamlit run Home.py`.
 
-There is no test suite and no lint configuration.
+There is no lint configuration. The test suite in `tests/` covers the pure logic (parser, command building, db metadata, contig filtering); `tests/test_e2e_blast.py` runs a real multi-database blastn with the bundled `src/bin` executables and is skipped if they are absent.
 
 Packaging a standalone executable (PyInstaller):
 ```bash
@@ -59,10 +61,11 @@ After BLAST finishes, `write_metadata()` appends a `# [PARAMS] ... # [END PARAMS
 
 ### Other notable pieces
 
-- `scripts/blast_parser.py` also contains `Alignment` (reconstructs BLAST-style text alignments from qseq/sseq, with per-program frame multipliers for translated programs) and `plot_alignments_bokeh()` (alignment visualization plot).
+- `scripts/blast_parser.py` also contains `Alignment` (reconstructs BLAST-style text alignments from qseq/sseq, with per-program frame multipliers for translated programs) and `plot_alignments()` (alignment visualization, an Altair chart rendered with `st.altair_chart`; altair comes with Streamlit).
 - `scripts/substitution_matrix.py` provides BLOSUM/PAM matrices used for the alignment midline.
 - `scripts/analysis/` holds user-facing analyses (multiple hits per strain, stop codon detection) called from the Analysis page.
 - `utils.resource_path()` resolves static assets for both dev and PyInstaller (`sys._MEIPASS`).
 - `utils.fragile` is a context manager that lets you break out of a `with` block by raising `fragile.Break` — used to skip the rest of a Streamlit tab.
 - Results tables use `st_aggrid.AgGrid` (streamlit-aggrid, recently bumped 0.3.3 → 1.x); downloads (xlsx/csv/fasta/alignments) are done via base64 `components.html` links rendered into a dedicated bottom container (`download_component_container`) to avoid page shifting.
+- The Blast Query page supports **multiple databases**: each db's type (nucl/prot) is persisted in `BlastDatabases/<db>/metadata.json` (written at creation, `utils.write_db_metadata`) and validated against the selected BLAST mode (`utils.required_dbtype`) before running; legacy dbs without metadata pass through. BLAST+ 2.17 receives the databases as a space-separated list inside a *single* `-db` argument (`-db "db1 db2"`) — repeated `-db` flags or extra positional args are rejected. Note db names containing spaces cannot be combined in a multi-db search for the same reason.
 - `main.py` at the repo root is a leftover uv-init stub, not part of the app.

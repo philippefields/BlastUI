@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -138,6 +139,38 @@ def check_blast_version(program_path: Path) -> str:
 
     version = subprocess.run([program_path, '-version'], check=True, capture_output=True, text=True)
     return version.stdout.split()[1]
+
+
+def write_db_metadata(db_dir: Path, dbtype: str):
+    """
+    Persist the type of a blast database (nucl/prot) in a metadata.json file inside the database folder.
+    """
+
+    db_dir = Path(db_dir)
+    db_dir.mkdir(parents=True, exist_ok=True)
+    (db_dir / 'metadata.json').write_text(json.dumps({'dbtype': dbtype}))
+
+
+def read_db_metadata(db_dir: Path) -> dict | None:
+    """
+    Read the metadata of a blast database from the metadata.json file inside the database folder.
+    Returns None if the file is missing or corrupt (e.g. databases created before metadata was introduced).
+    """
+
+    metadata_file = Path(db_dir) / 'metadata.json'
+    try:
+        return json.loads(metadata_file.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def required_dbtype(blast_mode: str) -> str:
+    """
+    Returns the type of blast database (nucl/prot) required by the given blast program.
+    """
+
+    return {'blastn': 'nucl', 'blastx': 'nucl', 'tblastn': 'nucl',
+            'blastp': 'prot', 'tblastx': 'prot'}[blast_mode]
 
 
 def run_command(command):
