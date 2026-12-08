@@ -51,19 +51,21 @@ This is the most intricate flow — a `subprocess.Popen` lives across multiple S
 
 ### Results format contract
 
-BLAST is run with `-outfmt 7` using a **fixed 24-field column order** in `prepare_for_blast_command()`. That order must match the key order of `BlastParser.pd_columns_dtypes` in `scripts/blast_parser.py` — the TSV is read with `header=None` and columns are assigned positionally. Changing one without the other silently corrupts the data.
+BLAST is run with `-outfmt 7` using a **fixed 24-field column order** in `prepare_for_blast_command()`. That order must match the key order of `BlastParser.pd_columns_dtypes` in `scripts/blast_parser.py` — the TSV is read with `header=None` and columns are assigned positionally. Changing one without the other silently corrupts the data. The 24th field is `stitle` (the subject header description, everything after the ID); legacy result files without it parse with `stitle` = `''`.
 
 After BLAST finishes, `write_metadata()` appends a `# [PARAMS] ... # [END PARAMS]` comment block to the result TSV recording the search parameters. `BlastParser._read_metadata()` parses the comment lines (BLAST banner, per-query hit counts, params) and the TSV body. `load_analysis()` is `@st.cache_data`-wrapped and its result is kept in `st.session_state['blast_parser']` for the Results/Analysis pages.
 
-### Strain/node convention
+### Header annotation convention (hit_id / species / phylum / source_seq_id)
 
-`MakeBlastDB` (scripts/makeblastdb.py) optionally renames FASTA headers to `<file_name>_NODE_<n>` (enabled by default). `BlastParser._parse_csv()` splits the `strain` column on `_NODE_` into `strain` and `node` columns — this split is what enables per-contig results and the "multiple hits from the same sequence" analysis. The `df` property and `Alignment` both assume the `node` column exists.
+Databases are built from FASTA headers of the form `>unique_id species=...|phylum=...|source_seq_id=...` (fields in any order, values may be empty). `MakeBlastDB.generate_multifasta()` (scripts/makeblastdb.py) **validates** this format before building (all three keys must be present; headers are never modified) and aborts the build listing every offending header, unless the user checks "Skip header validation". BLAST is run with `-parse_seqids`, so the ID part comes back in `saccver` and the description in `stitle`.
+
+`BlastParser._parse_csv()` derives the display columns from this: `hit_id` (the subject ID), and `species` / `phylum` / `source_seq_id` parsed from `stitle` with per-key regexes (missing → `''`, which is what happens for skip-validation and legacy databases). It also keeps the legacy `strain` / `node` split of `saccver` on `_NODE_` (old databases built with the former auto-renaming); `hit_id` recombinces them (`strain` + `_NODE_` + `node`) so old results still display correctly. The `df` property (the table shown) exposes `hit_id, species, phylum, source_seq_id` instead of `strain, node`; the "multiple hits" analysis groups by `species`, and FASTA downloads emit the full DB header (`>{hit_id} {stitle}`).
 
 ### Other notable pieces
 
 - `scripts/blast_parser.py` also contains `Alignment` (reconstructs BLAST-style text alignments from qseq/sseq, with per-program frame multipliers for translated programs) and `plot_alignments()` (alignment visualization, an Altair chart rendered with `st.altair_chart`; altair comes with Streamlit).
 - `scripts/substitution_matrix.py` provides BLOSUM/PAM matrices used for the alignment midline.
-- `scripts/analysis/` holds user-facing analyses (multiple hits per strain, stop codon detection) called from the Analysis page.
+- `scripts/analysis/` holds user-facing analyses (multiple hits per species, stop codon detection) called from the Analysis page.
 - `utils.resource_path()` resolves static assets for both dev and PyInstaller (`sys._MEIPASS`).
 - `utils.fragile` is a context manager that lets you break out of a `with` block by raising `fragile.Break` — used to skip the rest of a Streamlit tab.
 - Results tables use `st_aggrid.AgGrid` (streamlit-aggrid, recently bumped 0.3.3 → 1.x); downloads (xlsx/csv/fasta/alignments) are done via base64 `components.html` links rendered into a dedicated bottom container (`download_component_container`) to avoid page shifting.

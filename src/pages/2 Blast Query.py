@@ -52,9 +52,13 @@ def prepare_for_blast_command(query: str, blast_mode: str, dbs: list[Path], thre
     Path(query_file).write_text(query)
 
     blast_exec = st.session_state['blast_exec']
+    # The order of the fields must match the key order of BlastParser.pd_columns_dtypes:
+    # the result TSV is read with header=None and the columns are assigned positionally.
+    # stitle is the description of the subject header (everything after the ID, e.g.
+    # "species=...|phylum=...|source_seq_id=...") and is parsed into columns by BlastParser.
     outfmt = "7 qaccver saccver nident pident qlen length qcovhsp gaps gapopen " \
              "mismatch positive ppos qstart qend sstart send qframe sframe score " \
-             "evalue bitscore qseq sseq"
+             "evalue bitscore qseq sseq stitle"
 
     # Blast accepts multiple databases as a space separated list inside a single -db argument
     dbs_arg = ' '.join(str(db) for db in dbs)

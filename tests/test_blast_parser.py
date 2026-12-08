@@ -84,6 +84,20 @@ query4\tmyGenome2\t18\t100.000\t25\t18\t72\t0\t0\t0\t18\t100.00\t8\t25\t25\t42\t
 # [END PARAMS]
 """
 
+# Result of a database whose headers carry the annotation fields
+# (">unique_id species=...|phylum=...|source_seq_id=..."): the 24th field (stitle)
+# contains the description of the header, after the ID
+STITLE_RESULT = """# BLASTN 2.17.0+
+# Query: query4
+# Database: db6
+# 2 hits found
+query4\tuid1\t25\t100.000\t25\t25\t100\t0\t0\t0\t25\t100.00\t1\t25\t1\t25\t1\t1\t50\t1.55e-11\t46.4\tATGCGTACGTAGCTAGCTAGCATCG\tATGCGTACGTAGCTAGCTAGCATCG\tspecies=Escherichia|phylum=Proteobacteria|source_seq_id=S1
+query4\tuid2\t18\t100.000\t25\t18\t72\t0\t0\t0\t18\t100.00\t8\t25\t25\t42\t1\t1\t36\t9.75e-08\t33.7\tCGTAGCTAGCTAGCATCG\tCGTAGCTAGCTAGCATCG\tspecies=|phylum=Bacteroidetes|source_seq_id=S2
+# [PARAMS]
+# database:db6
+# [END PARAMS]
+"""
+
 
 def test_empty_file_raises(tmp_path):
     with pytest.raises(EmptyCSVError):
@@ -95,8 +109,10 @@ def test_parse_csv_splits_strain_and_node(tmp_path):
 
     # Hits from both databases are in the same dataframe
     assert len(parser.whole_df) == 5
-    assert set(parser.df['strain']) == {'genomeC', 'genomeD'}
-    assert (parser.df['node'] == '1').all()
+    assert set(parser.whole_df['strain']) == {'genomeC', 'genomeD'}
+    assert (parser.whole_df['node'] == '1').all()
+    # hit_id is the subject ID as it appears in the database (strain + node)
+    assert set(parser.df['hit_id']) == {'genomeC_NODE_1', 'genomeD_NODE_1'}
 
     # The query title of each row comes from the per-query hit counts in the header
     assert parser.whole_df['query_title'].tolist() == ['query4'] * 3 + ['query5'] * 2
@@ -107,15 +123,44 @@ def test_parse_csv_without_node(tmp_path):
 
     # The node column must exist (empty) so that selecting the program columns does not raise a KeyError
     assert len(parser.df) == 2
-    assert set(parser.df['strain']) == {'myGenome1', 'myGenome2'}
-    assert (parser.df['node'] == '').all()
+    assert set(parser.whole_df['strain']) == {'myGenome1', 'myGenome2'}
+    assert (parser.whole_df['node'] == '').all()
+    # Without a node the hit_id is the strain itself
+    assert parser.df['hit_id'].tolist() == ['myGenome1', 'myGenome2']
 
 
 def test_parse_csv_mixed_node(tmp_path):
     parser = BlastParser(make_result_file(tmp_path, MIXED_NODE_RESULT))
 
-    assert parser.df['strain'].tolist() == ['genomeC', 'myGenome2']
-    assert parser.df['node'].tolist() == ['1', '']
+    assert parser.whole_df['strain'].tolist() == ['genomeC', 'myGenome2']
+    assert parser.whole_df['node'].tolist() == ['1', '']
+    assert parser.df['hit_id'].tolist() == ['genomeC_NODE_1', 'myGenome2']
+
+
+def test_parse_csv_stitle_fields(tmp_path):
+    parser = BlastParser(make_result_file(tmp_path, STITLE_RESULT))
+
+    assert parser.df['hit_id'].tolist() == ['uid1', 'uid2']
+    # The fields are parsed from the stitle, in any order, and empty values are kept as ''
+    assert parser.df['species'].tolist() == ['Escherichia', '']
+    assert parser.df['phylum'].tolist() == ['Proteobacteria', 'Bacteroidetes']
+    assert parser.df['source_seq_id'].tolist() == ['S1', 'S2']
+
+    # The alignment header shows the hit id and the full description
+    text = parser.alignments(indexes=[0]).iloc[0]
+    assert 'Hit = uid1\n' in text
+    assert 'Description = species=Escherichia|phylum=Proteobacteria|source_seq_id=S1\n' in text
+
+
+def test_parse_csv_legacy_file_without_stitle(tmp_path):
+    parser = BlastParser(make_result_file(tmp_path, NO_NODE_RESULT))
+
+    # Legacy result files have no stitle column: it and the parsed fields are empty
+    assert (parser.whole_df['stitle'] == '').all()
+    assert (parser.df['species'] == '').all()
+    assert (parser.df['phylum'] == '').all()
+    assert (parser.df['source_seq_id'] == '').all()
+    assert parser.df['hit_id'].tolist() == ['myGenome1', 'myGenome2']
 
 
 def test_alignment_without_node(tmp_path):
@@ -124,8 +169,9 @@ def test_alignment_without_node(tmp_path):
     text = parser.alignments(indexes=[0]).iloc[0]
 
     assert '>query4' in text
-    assert 'Strain = myGenome1\n' in text
+    assert 'Hit = myGenome1\n' in text
     assert 'Node' not in text
+    assert 'Description' not in text
 
 
 def test_alignment_blastn(tmp_path):
@@ -134,7 +180,7 @@ def test_alignment_blastn(tmp_path):
     text = parser.alignments(indexes=[0]).iloc[0]
 
     assert '>query4' in text
-    assert 'Strain = genomeC, Node = 1' in text
+    assert 'Hit = genomeC_NODE_1' in text
     assert 'Strand = Plus/Plus' in text
     # Perfect match: the whole midline is made of '|'
     assert '|||||||||||||||||||||||||' in text
@@ -170,7 +216,7 @@ def test_alignment_blastp_midline():
 
     text = Alignment(row, 'blastp').align()
 
-    assert 'Strain = genomeP, Node = 2' in text
+    assert 'Hit = genomeP_NODE_2' in text
     # Same residues are echoed, E->D is a positive substitution in BLOSUM62
     assert 'ACD+' in text
 
@@ -191,7 +237,7 @@ def test_plot_alignments(tmp_path):
     hits, query = chart.layer
 
     # Sorted by evalue (ascending): myGenome1 first
-    assert hits.data['strain'].tolist() == ['myGenome1', 'myGenome2']
+    assert hits.data['hit_id'].tolist() == ['myGenome1', 'myGenome2']
     # Each bar spans the query coordinates of the alignment
     assert hits.data['start'].tolist() == [1, 8]
     assert hits.data['end'].tolist() == [25, 25]

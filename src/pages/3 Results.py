@@ -73,9 +73,9 @@ def download_table_csv():
 
 
 def download_hit_sequences():
-    def get_header(strain, node, query_title):
-        node_part = f'_NODE_{node}' if str(node) not in ('', 'nan') else ''
-        return f'>{strain}{node_part};{query_title}'
+    def get_header(hit_id, stitle):
+        # The full header of the database: the ID and its description (species=...|phylum=...|...)
+        return f'>{hit_id} {stitle}'.rstrip()
 
     whole_df: pd.DataFrame = st.session_state.blast_parser.whole_df
     grid_df: pd.DataFrame = st.session_state.grid_df
@@ -83,8 +83,8 @@ def download_hit_sequences():
     if grid_df.empty:
         st.warning('No rows to show')
 
-    df = pd.merge(grid_df, whole_df[['id', 'sseq']], on=['id'], how='inner')
-    df.insert(0, 'headers', df[['strain', 'node', 'query_title']].apply(lambda x: get_header(*x), axis=1))
+    df = pd.merge(grid_df, whole_df[['id', 'sseq', 'stitle']], on=['id'], how='inner')
+    df.insert(0, 'headers', df[['hit_id', 'stitle']].apply(lambda x: get_header(*x), axis=1))
     headers: list[str] = df['headers'].to_list()
     sequences: list[str] = df['sseq'].to_list()
 
@@ -210,7 +210,7 @@ def load_aggrid_options(df: pd.DataFrame) -> AgGrid:
 
     gb.configure_default_column(groupable=True, value=True, enableRowGroup=True, aggFunc='avg')
     gb.configure_column("Row", valueGetter="node.rowIndex + 1", enableRowGroup=False, aggFunc='first', pinned='left')
-    gb.configure_columns(['query_title', 'strain', 'node'], aggFunc='count')
+    gb.configure_columns(['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id'], aggFunc='count')
     gb.configure_column('id', hide=True)
 
     # Suppress the virtualization of the columns. In this way the auto size of the column works as stated in the docs

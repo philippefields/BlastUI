@@ -1,10 +1,15 @@
+import re
 import shlex
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from os.path import splitext
 from pathlib import Path
 
 from scripts import utils
 from scripts.utils import GenomeData
+
+# Required annotation fields of the database FASTA headers:
+#   >unique_id species=...|phylum=...|source_seq_id=...
+# The fields can appear in any order and their values can be empty, but all the keys must be present.
+REQUIRED_HEADER_FIELDS = ('species', 'phylum', 'source_seq_id')
 
 
 class MakeBlastDB:
@@ -16,12 +21,12 @@ class MakeBlastDB:
                  pbar=None,
                  multifasta: Path = None,
                  dbtype: str = 'nucl',
-                 rename_headers: bool = False):
+                 validate_headers: bool = True):
 
         self.genomes = genomes
         self.threads = threads
 
-        self.rename_headers = rename_headers
+        self.validate_headers = validate_headers
         self.pbar = pbar
 
         self.multifasta = Path(multifasta) if multifasta else Path('./BlastDatabases/multifasta.fasta')
@@ -82,52 +87,55 @@ class MakeBlastDB:
         self.genomes = filtered_genomes
 
     @staticmethod
-    def _rename_fasta_headers(genome: GenomeData) -> str:
+    def _worker_validate_headers(genome: GenomeData) -> list[str]:
         """
-        Read the fasta file, renaming each scaffold with the name of the file and a counter.
-        It's both for clarity (1) and a bit more security (2).
-
-        1) When you use blast it will output the name of the contig in which a match was found, but the assembler I
-            used, SPAdes, does not use any meaningful name for the scaffolds.
-            This is a way to know straight away the genome which gave a match.
-        2) It happened that multiple genomes had the same prefix for the contigs.
-            If you use genomes from the same folder and with the same extension you are sure that
-            you will not get any duplicate name.
+        Check that every contig header of the genome carries the required annotation fields
+        (see REQUIRED_HEADER_FIELDS): ">unique_id species=...|phylum=...|source_seq_id=...".
+        The fields can appear in any order and their values can be empty, but all the keys must be present.
+        The headers are NOT modified.
 
         :param genome: GenomeData object containing the genome name and the genome as string
-        :return:
+        :return: a list of error messages, one per non conforming header
         """
 
-        name, _ = splitext(genome.name)
+        errors = list()
 
         # Split into contigs, Don't keep the first empty sequence
         contigs = genome.genome.split('>')[1:]
 
         for index, contig in enumerate(contigs):
-            header, seq = contig.split('\n', maxsplit=1)
-            header = f'>{name}_NODE_{index + 1}\n'
-            contigs[index] = header + seq
+            header, _ = contig.split('\n', maxsplit=1)
+            missing = [field for field in REQUIRED_HEADER_FIELDS
+                       if re.search(rf'\b{field}=', header) is None]
 
-        return ''.join(contigs)
+            if missing:
+                errors.append(f'{genome.name}, contig {index + 1}: "{header.strip()}" '
+                              f'(missing: {", ".join(missing)})')
+
+        return errors
 
     def generate_multifasta(self):
 
-        if not self.rename_headers:
-            self.multifasta.write_text(''.join([genome.genome for genome in self.genomes]))
-            return
+        if self.validate_headers:
+            if self.pbar:
+                self.pbar.progress(0, text=f"Validating the headers... (0/{len(self.genomes)})")
 
-        self.pbar.progress(0, text=f"Joining the genomes... (0/{len(self.genomes)})")
+            errors = list()
+            with ProcessPoolExecutor(max_workers=self.threads) as executor:
+                futures = [executor.submit(self._worker_validate_headers, genome) for genome in self.genomes]
 
-        with ProcessPoolExecutor(max_workers=self.threads) as executor:
-            futures = [executor.submit(self._rename_fasta_headers, genome) for genome in self.genomes]
+                for i, future in enumerate(as_completed(futures)):
+                    if self.pbar:
+                        percentage = round((i + 1) / len(futures) * 100)
+                        self.pbar.progress(percentage,
+                                           text=f"Validating the headers... ({i + 1}/{len(futures)})")
+                    errors.extend(future.result())
 
-            for i, future in enumerate(as_completed(futures)):
-                if self.pbar:
-                    percentage = round((i + 1) / len(futures) * 100)
-                    self.pbar.progress(percentage, text=f"Joining the genomes... ({i + 1}/{len(futures)})")
+            if errors:
+                raise ValueError('The following headers do not match the required format '
+                                 '"unique_id species=...|phylum=...|source_seq_id=...":\n' + '\n'.join(errors))
 
-                with open(self.multifasta, 'a') as f:
-                    f.write(future.result())
+        self.multifasta.write_text(''.join([genome.genome for genome in self.genomes]))
 
     def run(self):
         """

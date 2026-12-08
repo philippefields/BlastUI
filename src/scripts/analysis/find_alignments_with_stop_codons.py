@@ -77,7 +77,7 @@ def analyze(df, container):
 
 @st.cache_data(show_spinner=False)
 def __find_stop_codons_in_sequence(df, whole_df) -> pd.DataFrame:
-    df_with_seqs = pd.merge(df, whole_df[['id', 'sseq']], on=['id'], how='inner')
+    df_with_seqs = pd.merge(df, whole_df[['id', 'sseq', 'stitle']], on=['id'], how='inner')
     df_with_seqs = df_with_seqs[df_with_seqs['sseq'].str.count('\*') > 0]
 
     return df_with_seqs
@@ -101,12 +101,12 @@ def __download_table_csv(df_with_seqs) -> bytes:
 
 @st.cache_data(show_spinner=False)
 def __download_hit_sequences(df_with_seqs) -> bytes:
-    def get_header(strain, node, query_title):
-        node_part = f'_NODE_{node}' if str(node) not in ('', 'nan') else ''
-        return f'>{strain}{node_part};{query_title}'
+    def get_header(hit_id, stitle):
+        # The full header of the database: the ID and its description (species=...|phylum=...|...)
+        return f'>{hit_id} {stitle}'.rstrip()
 
     # insert without inplace
-    headers = df_with_seqs[['strain', 'node', 'query_title']].apply(lambda x: get_header(*x), axis=1)
+    headers = df_with_seqs[['hit_id', 'stitle']].apply(lambda x: get_header(*x), axis=1)
     headers: list[str] = headers
     sequences: list[str] = df_with_seqs['sseq'].to_list()
 

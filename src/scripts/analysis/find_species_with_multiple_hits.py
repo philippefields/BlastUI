@@ -8,7 +8,7 @@ from scripts.utils import generate_xlsx_table
 
 
 def analyze(df, container):
-    st.header('Strain with multiple hits for the same query')
+    st.header('Species with multiple hits for the same query')
 
     blast_parser = st.session_state.blast_parser
     queries = blast_parser.queries
@@ -18,8 +18,11 @@ def analyze(df, container):
         query_title = query['query_title']
         temp_df = df[df['query_title'] == query_title]
 
-        v = temp_df['strain'].value_counts()
-        dup = temp_df[temp_df['strain'].isin(v.index[v.gt(1)])]
+        # Rows without a species (databases created with the validation skipped) cannot be grouped
+        temp_df = temp_df[temp_df['species'] != '']
+
+        v = temp_df['species'].value_counts()
+        dup = temp_df[temp_df['species'].isin(v.index[v.gt(1)])]
 
         if dup.empty:
             continue
@@ -28,7 +31,7 @@ def analyze(df, container):
 
         container.subheader(query_title)
 
-        dup = dup.sort_values(by=['strain'])
+        dup = dup.sort_values(by=['species'])
 
         # The index is the row in grid_df shown in the table. The rows shown though add 1 to make it more readable.
         # We need to do the same here so the user can switch between the tables.
@@ -38,7 +41,7 @@ def analyze(df, container):
         container.dataframe(dup)
 
     if no_results:
-        container.info('No queries have multiple hits for the same strain.')
+        container.info('No queries have multiple hits for the same species.')
 
 
 def __download_table_xlsx(df) -> bytes:
@@ -62,16 +65,17 @@ def __download_table_csv(df) -> bytes:
 
 
 def __download_hit_sequences(df) -> bytes:
-    def get_header(strain, node, query_title):
-        return f">{strain}_NODE_{node};{query_title}"
+    def get_header(hit_id, stitle):
+        # The full header of the database: the ID and its description (species=...|phylum=...|...)
+        return f'>{hit_id} {stitle}'.rstrip()
 
     whole_df: pd.DataFrame = st.session_state.blast_parser.whole_df
 
-    df_with_seqs = pd.merge(df, whole_df[['id', 'sseq']], on=['id'], how='inner')
+    df_with_seqs = pd.merge(df, whole_df[['id', 'sseq', 'stitle']], on=['id'], how='inner')
     df_with_seqs = df_with_seqs.drop(columns=['id'])
 
     df_with_seqs.insert(0, 'headers',
-                        df_with_seqs[['strain', 'node', 'query_title']].apply(lambda x: get_header(*x), axis=1))
+                        df_with_seqs[['hit_id', 'stitle']].apply(lambda x: get_header(*x), axis=1))
     headers: list[str] = df_with_seqs['headers'].to_list()
     sequences: list[str] = df_with_seqs['sseq'].to_list()
 

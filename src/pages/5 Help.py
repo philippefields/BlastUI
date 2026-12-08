@@ -52,10 +52,10 @@ def main():
 
     st.markdown("""
             ##### 1.1) Example
-            For example, you can group by *"strain"* to see how many hits each strain has, and click on the
-            *"count(query_title)"* column to sort it. It's very useful if you want to quickly find multiple
-            matches for the same strain, like in a search for a duplicate gene. It works best if you have only 
-            one query, otherwise it gets a bit messy.
+            For example, you can group by *"species"* (or *"hit_id"*) to see how many hits each species has,
+            and click on the *"count(query_title)"* column to sort it. It's very useful if you want to quickly
+            find multiple matches for the same species, like in a search for a duplicate gene. It works best
+            if you have only one query, otherwise it gets a bit messy.
             """)
 
     st.image(utils.resource_path('./media/group_by_strain.png').read_bytes(), "Group by strain")

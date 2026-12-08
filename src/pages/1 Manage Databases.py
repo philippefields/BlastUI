@@ -199,15 +199,19 @@ def main():
                 else:
                     st.session_state['dbtype'] = 'prot'
 
-                stoggle('❓ Why renaming headers?',
+                stoggle('❓ Why validating the headers?',
                         """
-                        Blast requires that the headers of the fasta files are unique. If you select. 
-                        this option, each contig will be renamed as follows: "[file_name]_NODE_[contig_number]" so 
-                        be sure to not upload fasta files with the same name.
-                        Ideally, the fasta files should have the same name as the genome they contain.
+                        The headers of the fasta files must follow the format
+                        "<unique_id> species=<...>|phylum=<...>|source_seq_id=<...>". The fields can be in any
+                        order and their values can be empty, but all the keys must be present. <br> <br>
+                        The application uses these fields to enrich the results table (hit id, species, phylum
+                        and source sequence id columns) and some of the analyses. If one or more headers are
+                        missing a field, the database creation is aborted and the offending headers are listed. <br> <br>
+                        You can skip the validation, but the species, phylum and source sequence id columns of
+                        the results table will be empty and some analyses will not be available.
                         """)
 
-                st.checkbox('Auto rename headers', key='rename_headers_checkbox', value=True)
+                st.checkbox('Skip header validation', key='skip_header_validation_checkbox', value=False)
 
                 stoggle('❓ Why removing small contigs?',
                         """
@@ -236,7 +240,7 @@ def main():
                                           threads=st.session_state['threads'],
                                           pbar=pbar,
                                           makeblastdb_exec=blast_exec['makeblastdb'],
-                                          rename_headers=st.session_state['rename_headers_checkbox'])
+                                          validate_headers=not st.session_state['skip_header_validation_checkbox'])
 
                 # Filter genomes
                 if st.session_state['remove_contigs_checkbox']:
@@ -246,8 +250,12 @@ def main():
                         st.error(e)
                         st.stop()
 
-                # Generating multifasta file to make blast db
-                makeblastdb.generate_multifasta()
+                # Generating multifasta file to make blast db (validates the headers if enabled)
+                try:
+                    makeblastdb.generate_multifasta()
+                except ValueError as e:
+                    st.error(e)
+                    st.stop()
 
                 # Creating blast database
                 try:

@@ -78,5 +78,7 @@ def test_multi_db_blastn_end_to_end(blast_env):
 
     assert parser.program == 'blastn'
     assert parser.metadata['params']['database'] == 'db3, db4'
-    # Hits are found in both databases
-    assert set(parser.df['strain']) == {'genomeC', 'genomeD'}
+    # Hits are found in both databases. The test databases have no annotation fields in the
+    # headers, so the species/phylum/source_seq_id columns are empty
+    assert set(parser.df['hit_id']) == {'genomeC_NODE_1', 'genomeD_NODE_1'}
+    assert (parser.df['species'] == '').all()

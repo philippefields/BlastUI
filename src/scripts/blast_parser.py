@@ -27,7 +27,15 @@ class Alignment:
         self.strain: str = row['strain']
         # The node is empty when the database was created without auto-renaming the headers
         self.node: int | str = int(row['node']) if str(row['node']) not in ('', 'nan') else ''
-        self.node_suffix = f', Node = {self.node}' if self.node != '' else ''
+        # hit_id and stitle are computed by BlastParser._parse_csv. When an Alignment is built from a
+        # hand-made row (e.g. in the tests) they are missing: fall back to strain/node
+        if 'hit_id' in row.index:
+            self.hit_id: str = row['hit_id']
+        else:
+            self.hit_id = f"{self.strain}_NODE_{self.node}" if self.node != '' else self.strain
+        stitle = row['stitle'] if 'stitle' in row.index else ''
+        self.stitle: str = stitle if isinstance(stitle, str) else ''
+        self.hit_line = f"Hit = {self.hit_id}\n" + (f"Description = {self.stitle}\n" if self.stitle else '')
 
         self.align_len: int = row['align_len']
         self.identity: int = row['identity']
@@ -104,7 +112,7 @@ class Alignment:
 
     def _tblastn_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}{self.node_suffix}\n" \
+                         f"{self.hit_line}" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -122,7 +130,7 @@ class Alignment:
         s_strand = "Plus" if self.s_orient == 'forward' else "Minus"
 
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}{self.node_suffix}\n" \
+                         f"{self.hit_line}" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -136,7 +144,7 @@ class Alignment:
 
     def _blastx_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}{self.node_suffix}\n" \
+                         f"{self.hit_line}" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -151,7 +159,7 @@ class Alignment:
 
     def _blastp_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}{self.node_suffix}\n" \
+                         f"{self.hit_line}" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -165,7 +173,7 @@ class Alignment:
 
     def _tblastx_header(self):
         alignment_text = f">{self.query_title} \n" \
-                         f"Strain = {self.strain}{self.node_suffix}\n" \
+                         f"{self.hit_line}" \
                          f"\tScore = {round(self.bit_score)} bits ({self.score}), " \
                          f"E-value = {self.evalue :.3g} \n" \
                          f"\tIdentities = {self.identity}/{self.align_len} ({self.perc_identity}%), " \
@@ -260,19 +268,24 @@ class Alignment:
 
 class BlastParser:
     headers = {
-        'tblastn': ['query_title', 'strain', 'node', 'perc_identity', 'perc_alignment', 'query_len', 'align_len',
+        'tblastn': ['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id', 'perc_identity',
+                    'perc_alignment', 'query_len', 'align_len',
                     'identity', 'positive', 'mismatch', 'gap_open', 'query_start', 'query_end', 'seq_start',
                     'seq_end', 'evalue', 'bit_score', 'query_frame', 'seq_frame', 'id'],
-        'blastn': ['query_title', 'strain', 'node', 'perc_identity', 'perc_alignment', 'query_len', 'align_len',
+        'blastn': ['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id', 'perc_identity',
+                   'perc_alignment', 'query_len', 'align_len',
                    'identity', 'mismatch', 'gap_open', 'query_start', 'query_end', 'seq_start',
                    'seq_end', 'evalue', 'bit_score', 'query_frame', 'seq_frame', 'id'],
-        'blastp': ['query_title', 'strain', 'node', 'perc_identity', 'perc_alignment', 'query_len', 'align_len',
+        'blastp': ['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id', 'perc_identity',
+                   'perc_alignment', 'query_len', 'align_len',
                    'identity', 'positive', 'mismatch', 'gap_open', 'query_start', 'query_end', 'seq_start',
                    'seq_end', 'evalue', 'bit_score', 'query_frame', 'seq_frame', 'id'],
-        'blastx': ['query_title', 'strain', 'node', 'perc_identity', 'perc_alignment', 'query_len', 'align_len',
+        'blastx': ['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id', 'perc_identity',
+                   'perc_alignment', 'query_len', 'align_len',
                    'identity', 'mismatch', 'gap_open', 'query_start', 'query_end', 'seq_start',
                    'seq_end', 'evalue', 'bit_score', 'query_frame', 'seq_frame', 'id'],
-        'tblastx': ['query_title', 'strain', 'node', 'perc_identity', 'perc_alignment', 'query_len', 'align_len',
+        'tblastx': ['query_title', 'hit_id', 'species', 'phylum', 'source_seq_id', 'perc_identity',
+                    'perc_alignment', 'query_len', 'align_len',
                     'identity', 'mismatch', 'gap_open', 'query_start', 'query_end', 'seq_start',
                     'seq_end', 'evalue', 'bit_score', 'query_frame', 'seq_frame', 'id']
     }
@@ -300,7 +313,7 @@ class BlastParser:
         'bit_score': 'Float64',
         'qseq': 'string',
         'sseq': 'string',
-        'qseqid': 'string',
+        'stitle': 'string',
     }
 
     def __init__(self, file: Path | str, params: dict = None):
@@ -422,6 +435,24 @@ class BlastParser:
         else:
             whole_df.insert(2, 'node', value='')
 
+        # stitle is the description of the subject header (everything after the ID, e.g.
+        # "species=...|phylum=...|source_seq_id=..."). Legacy result files have no stitle column:
+        # it is read as NaN
+        whole_df['stitle'] = whole_df['stitle'].fillna('')
+
+        # Parse the annotation fields from the stitle. They can be in any order and their values can
+        # be empty. Databases created with the validation skipped (or legacy databases) have no fields:
+        # the columns stay empty
+        whole_df['species'] = whole_df['stitle'].str.extract(r'\bspecies=([^|]*)', expand=False).fillna('')
+        whole_df['phylum'] = whole_df['stitle'].str.extract(r'\bphylum=([^|]*)', expand=False).fillna('')
+        whole_df['source_seq_id'] = whole_df['stitle'].str.extract(r'\bsource_seq_id=([^|]*)', expand=False).fillna('')
+
+        # hit_id: the subject ID shown to the user. For legacy databases built with auto-renaming it is
+        # strain + node, otherwise the strain itself
+        whole_df['hit_id'] = np.where(whole_df['node'] != '',
+                                      whole_df['strain'] + '_NODE_' + whole_df['node'],
+                                      whole_df['strain'])
+
         query_titles = list()
         for query in self.metadata['queries']:
             query_titles.extend(repeat(query['query_title'], times=query['hits']))
@@ -538,8 +569,8 @@ class BlastParser:
                                     scale=alt.Scale(domain=bands, range=colors),
                                     legend=alt.Legend(title='Percentage identity', orient='right')),
                     tooltip=[
-                        alt.Tooltip('strain:N', title='Strain'),
-                        alt.Tooltip('node:N', title='Node'),
+                        alt.Tooltip('hit_id:N', title='Hit'),
+                        alt.Tooltip('species:N', title='Species'),
                         alt.Tooltip('table_row_index:Q', title='Row Index'),
                         alt.Tooltip('perc_identity:Q', title='Perc Identity'),
                         alt.Tooltip('perc_alignment:Q', title='Perc Alignment'),
